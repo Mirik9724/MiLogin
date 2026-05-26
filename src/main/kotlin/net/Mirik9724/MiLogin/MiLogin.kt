@@ -23,7 +23,6 @@ import net.elytrium.limboapi.api.chunk.VirtualWorld
 import net.elytrium.limboapi.api.command.LimboCommandMeta
 import net.elytrium.limboapi.api.event.LoginLimboRegisterEvent
 import net.elytrium.limboapi.api.player.GameMode
-import net.elytrium.limboapi.api.protocol.PacketDirection
 import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.title.Title
@@ -168,17 +167,18 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
             .registerCommand(loginMeta)
             .registerCommand(regMeta)
             .registerCommand(changeMeta)
-            .registerPacket(
-                net.elytrium.limboapi.api.protocol.PacketDirection.SERVERBOUND,
-                com.velocitypowered.api.proxy.messages.ChannelMessageSink::class.java,
-                { java.util.function.Supplier { Any() } },
-                arrayOf()
-            )
+//            .registerPacket(
+//                net.elytrium.limboapi.api.protocol.PacketDirection.SERVERBOUND,
+//                com.velocitypowered.api.proxy.messages.ChannelMessageSink::class.java,
+//                { java.util.function.Supplier { Any() } },
+//                arrayOf()
+//            )
     }
 
     @Subscribe
     fun onProxyInitialization(event: ProxyInitializeEvent) {
         log = logInit("MiLogin")
+        instance = this
 
         factory = server.pluginManager
             .getPlugin("limboapi")
