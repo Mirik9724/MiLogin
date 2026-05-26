@@ -27,57 +27,59 @@ fun cleanup(player: Player) {
 
 class LogC(val ipc: String) {
     fun li(player: Player, args: Array<String>, server: ProxyServer) {
-        if (MiLogin.isOnCooldown(player.username.toString())) {
+        val pl = player.username.toString()
+        if (MiLogin.isOnCooldown(pl)) {
             player.sendMessage(Component.text(data["wait3Sec"]!!).color(NamedTextColor.RED))
             return
         }
-        MiLogin.updateCooldown(player.username.toString())
+        MiLogin.updateCooldown(pl)
 
         if (args.size != 1) {
             return
         }
 
-        val attempts = MiLogin.loginAttempts.getOrDefault(player.username.toString(), 0)
+        val attempts = MiLogin.loginAttempts.getOrDefault(pl, 0)
         if (attempts >= MiLogin.maxAttempts) {
-            MiLogin.loginAttempts.remove(player.username.toString())
+            MiLogin.loginAttempts.remove(pl)
             player.disconnect(Component.text(data["tooMoreTrys"]!!).color(NamedTextColor.RED))
             return
         }
 
-        if(Hash(args[0]) != cache[player.username.toString()]?.pass){
+        if(Hash(args[0]) != cache[pl]?.pass){
             player.sendMessage(Component.text(data["log.wrP"]!!).color(NamedTextColor.RED))
 
             val newAttempts = attempts + 1
-            MiLogin.loginAttempts[player.username.toString()] = newAttempts
+            MiLogin.loginAttempts[pl] = newAttempts
             return
         }
 
         player.sendMessage(Component.text(data["log.logged"]!!).color(NamedTextColor.GOLD))
         player.resetTitle()
 
-        MiLogin.loginAttempts.remove(player.username.toString())
-        cache[player.username.toString()]  = MiData(
-            time = LocalDateTime.now().toString(),
-            pass = cache[player.username.toString()]?.pass.toString(),
+        MiLogin.loginAttempts.remove(pl)
+        updatePlayerData(pl) {
+            time = java.time.LocalDateTime.now().toString()
             ip = ipc
-        )
+        }
 
-        MiLogin.saveData()
         cleanup(player)
 
-        MiLogin.factory.passLoginLimbo(player);
-        log.info("player ${player.username.toString()} was logged")
+        MiLogin.factory.passLoginLimbo(player)
+
+        log.info("player ${pl} was logged")
     }
 }
 
 class RegC(val ipc: String) {
     fun li(player: Player, args: Array<String>) {
-        if(isRegistered(player.username.toString())){return}
-        if (MiLogin.isOnCooldown(player.username.toString())) {
+        val pl = player.username.toString()
+
+        if(isRegistered(pl)){return}
+        if (MiLogin.isOnCooldown(pl)) {
             player.sendMessage(Component.text(data["wait3Sec"]!!).color(NamedTextColor.RED))
             return
         }
-        MiLogin.updateCooldown(player.username.toString())
+        MiLogin.updateCooldown(pl)
 
         if (args.size != 2) {
             return
@@ -88,23 +90,24 @@ class RegC(val ipc: String) {
             return
         }
 
-        if (isSimple(args[0], player.username.toString())) {
+        if (isSimple(args[0], pl)) {
+            player.sendMessage(Component.text(data["reg.passSimple"]!!).color(NamedTextColor.RED))
             return
         }
 
         player.sendMessage(Component.text(data["reg.registred"]!!).color(NamedTextColor.GOLD))
         player.resetTitle()
 
-        cache[player.username.toString()]  = MiData(
-            pass = Hash(args[0]),
-            time = LocalDateTime.now().toString(),
+        updatePlayerData(pl) {
+            pass = Hash(args[0])
+            time = java.time.LocalDateTime.now().toString()
             ip = ipc
-        )
-        MiLogin.saveData()
+        }
+
         cleanup(player)
 
         MiLogin.factory.passLoginLimbo(player);
-        log.info("player ${player.username.toString()} was registered")
+        log.info("player ${pl} was registered")
     }
 }
 
@@ -127,12 +130,11 @@ class ChaC() : SimpleCommand {
             return
         }
 
-        cache[source.username.toString()]  = MiData(
-            pass = Hash(args[1]),
-            time = LocalDateTime.now().toString(),
-            ip = source.getRemoteAddress().getAddress().getHostAddress().toString()
-        )
-        MiLogin.saveData()
+        updatePlayerData(source.username.toString()) {
+            pass = Hash(args[1])
+            time = LocalDateTime.now().toString()
+            ip = source.remoteAddress.address.hostAddress.toString()
+        }
     }
 }
 

@@ -5,6 +5,7 @@ checkUpdates: true
 reg:
   main: "You need to register"
   litl: "Use /r <password> <password>"
+  passSimple: "Your password is too simple"
   difrPass: "Use 1 password"
   registred: "Enjoin game)"
 
@@ -29,3 +30,5 @@ limitOfErrors: 3
 
 tooMoreTrys: "Don`t try pick up password"
 wait3Sec: "Pls wait 3 secconds"
+
+linking: true

@@ -1,15 +1,15 @@
 package net.Mirik9724.MiLogin;
 
-import com.google.gson.JsonObject
 import com.google.inject.Inject
 import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent
 import com.velocitypowered.api.plugin.Dependency
 import com.velocitypowered.api.plugin.Plugin
-import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.scheduler.ScheduledTask
+import net.Mirik9724.MiLogin.MiLogin.Companion.cache
+import net.Mirik9724.MiLogin.MiLogin.Companion.saveData
 import net.Mirik9724.api.copyFileFromJar
 import net.Mirik9724.api.loadYmlFile
 import net.elytrium.limboapi.api.LimboSessionHandler
@@ -23,6 +23,7 @@ import net.elytrium.limboapi.api.chunk.VirtualWorld
 import net.elytrium.limboapi.api.command.LimboCommandMeta
 import net.elytrium.limboapi.api.event.LoginLimboRegisterEvent
 import net.elytrium.limboapi.api.player.GameMode
+import net.elytrium.limboapi.api.protocol.PacketDirection
 import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.title.Title
@@ -33,7 +34,13 @@ import java.time.Duration
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Consumer
+import kotlin.jvm.java
 
+fun updatePlayerData(name: String, block: MiData.() -> Unit) {
+    val playerData = cache.getOrPut(name) { MiData() }
+    playerData.block()
+    saveData()
+}
 
 @Plugin(
     id = "milogin",
@@ -55,6 +62,8 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
     companion object {
         internal lateinit var salt: ByteArray
         internal var data = mapOf<String, String>()
+        internal var lData = mapOf<String, String>()
+
         lateinit var lFactory: Limbo
         lateinit var log: Logger
         lateinit var factory: LimboFactory
@@ -64,6 +73,9 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
         val loginAttempts = ConcurrentHashMap<String, Int>()
 
         lateinit var instance: MiLogin
+
+        val tgCodes = ConcurrentHashMap<String, String>()
+        val dsCodes = ConcurrentHashMap<String, String>()
 
         val commandCooldown = ConcurrentHashMap<String, Long>()
         val cooldownTimeMs = 3000L
@@ -75,6 +87,7 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
 
         val sltFl = File(pth + "salt.txt")
         val conf = "config.yml"
+        val lind = "link.yml"
 
         lateinit var cache: MutableMap<String, MiData>
         private val gson = com.google.gson.GsonBuilder().setPrettyPrinting().create()
@@ -102,24 +115,14 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
         }
 
         fun saveData() {
-            val root = if (dtFile.exists() && dtFile.length() > 0) {
-                gson.fromJson(dtFile.readText(), JsonObject::class.java)
-            } else {
-                JsonObject()
+            try {
+                val jsonString = gson.toJson(cache)
+                dtFile.writeText(jsonString)
+            } catch (e: Exception) {
+                log.error("Error: ", e)
             }
-
-            cache.forEach { (nick, data) ->
-                val playerJson = root.getAsJsonObject(nick) ?: JsonObject()
-
-                data.pass.takeIf { it.isNotEmpty() }?.let { playerJson.addProperty("pass", it) }
-                data.time.takeIf { it.isNotEmpty() }?.let { playerJson.addProperty("time", it) }
-                data.ip?.takeIf { it.isNotEmpty() }?.let { playerJson.addProperty("ip", it) }
-
-                root.add(nick, playerJson)
-            }
-
-            dtFile.writeText(gson.toJson(root))
         }
+
 
 
 
@@ -165,6 +168,12 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
             .registerCommand(loginMeta)
             .registerCommand(regMeta)
             .registerCommand(changeMeta)
+            .registerPacket(
+                net.elytrium.limboapi.api.protocol.PacketDirection.SERVERBOUND,
+                com.velocitypowered.api.proxy.messages.ChannelMessageSink::class.java,
+                { java.util.function.Supplier { Any() } },
+                arrayOf()
+            )
     }
 
     @Subscribe
@@ -183,7 +192,12 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
         copyFileFromJar(conf,pth, this::class.java.classLoader)
         updateYmlFromJar(conf, pth + conf, this::class.java.classLoader)
 
+        copyFileFromJar(lind,pth, this::class.java.classLoader)
+        updateYmlFromJar(lind, pth + lind, this::class.java.classLoader)
+
         data = loadYmlFile(pth+conf)
+
+        lData = loadYmlFile(pth+lind)
 
         if (sltFl.exists() && sltFl.length() > 0) {
             salt = sltFl.readBytes()
@@ -194,11 +208,20 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
 
         server.commandManager.register(server.commandManager.metaBuilder("change").plugin(this).build(),
             ChaC())
+//        server.commandManager.register(
+//            server.commandManager.metaBuilder("link").plugin(this).build(),
+//            LinkCommand()
+//        )
+        log.info("Registered command")
 
         wluInstaled = server.pluginManager.getPlugin("whitelist-ultra").isPresent
 
         instance = this
         setupData()
+
+//        if(data["linking"]!! == "true"){
+//            startDiscordBot(вф)
+//        }
 
         maxAttempts = data["limitOfErrors"]?.toIntOrNull() ?: 3
 
@@ -299,35 +322,31 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
 
                 authTimers[player.username.toString()] = task
 
+                val titleTimes = Title.Times.times(
+                    Duration.ofSeconds(1),
+                    Duration.ofHours(1),
+                    Duration.ofSeconds(1)
+                )
+
                 if (!isRegistered(player.username.toString())) {
-//                    player.showTitle(
-//                        Title.title(
-//                            Component.text(data["reg.main"]!!),
-//                            Component.text(data["reg.litl"]!!),
-//                            Title.Times.times(
-//                                Duration.ofMillis(500), Duration.ofHours(1000), Duration.ofMillis(500)
-//                            )
-//                        )
-//                    )
+                    player.sendTitlePart(TitlePart.TIMES, titleTimes)
 
                     player.sendTitlePart(TitlePart.TITLE, Component.text(data["reg.main"]!!))
                     player.sendTitlePart(TitlePart.SUBTITLE, Component.text(data["reg.litl"]!!))
                 } else {
-//                    player.showTitle(
-//                        Title.title(
-//                            Component.text(data["log.main"]!!),
-//                            Component.text(data["log.litl"]!!),
-//                            Title.Times.times(
-//                                Duration.ofMillis(500), Duration.ofHours(1000), Duration.ofMillis(500)
-//                            )
-//                        )
-//                    )
+                    player.sendTitlePart(TitlePart.TIMES, titleTimes)
+
                     player.sendTitlePart(TitlePart.TITLE, Component.text(data["log.main"]!!))
                     player.sendTitlePart(TitlePart.SUBTITLE, Component.text(data["log.litl"]!!))
                 }
             }
         }
     }
+
+//    @Subscribe
+//    fun onProxyShutdown(event: ProxyShutdownEvent) {
+//        stopDiscordBot()
+//    }
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {

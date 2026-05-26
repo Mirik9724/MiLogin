@@ -11,7 +11,7 @@ plugins {
 }
 
 group = "net.Mirik9724"
-version = "0.2.5"
+version = "0.3"
 
 repositories {
     mavenCentral()
@@ -23,6 +23,9 @@ repositories {
         name = "elytrium-repo"
         url = uri("https://maven.elytrium.net/repo/")
     }
+    maven {
+        url = uri("https://dv8tion.net")
+    }
 }
 
 dependencies {
@@ -30,6 +33,11 @@ dependencies {
     kapt("com.velocitypowered:velocity-api:3.4.0-SNAPSHOT")
 
     implementation("com.nulab-inc:zxcvbn:1.9.0")
+
+//    implementation("org.telegram:telegrambots-longpolling:7.1.0")
+//    implementation("net.dv8tion:jda:5.0.0-beta.20") {
+//        exclude(module = "opus-java")
+//    }
 
     compileOnly("com.github.Mirik9724:MirikAPI:v0.1.5.10")
     compileOnly("net.elytrium.limboapi:api:1.1.26")
@@ -62,3 +70,15 @@ sourceSets.main.configure { java.srcDir(generateTemplates.map { it.outputs }) }
 
 project.idea.project.settings.taskTriggers.afterSync(generateTemplates)
 project.eclipse.synchronizationTasks(generateTemplates)
+
+tasks.shadowJar {
+    exclude("net/Mirik9724/MiLogin/linking/**")
+}
+
+kotlin {
+    sourceSets {
+        main {
+            kotlin.exclude("net/Mirik9724/MiLogin/linking/**")
+        }
+    }
+}
