@@ -23,6 +23,7 @@ import net.elytrium.limboapi.api.chunk.VirtualWorld
 import net.elytrium.limboapi.api.command.LimboCommandMeta
 import net.elytrium.limboapi.api.event.LoginLimboRegisterEvent
 import net.elytrium.limboapi.api.player.GameMode
+import net.elytrium.limboapi.api.player.LimboPlayer
 import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.title.Title
@@ -129,7 +130,7 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
     }
 
     private fun initLimbo() {
-        val loginWorld: VirtualWorld? = factory.createVirtualWorld(
+        val loginWorld: VirtualWorld = factory.createVirtualWorld(
             Dimension.THE_END,
             0.0, 64.0, 0.0,
             0f, 0f
@@ -167,12 +168,6 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
             .registerCommand(loginMeta)
             .registerCommand(regMeta)
             .registerCommand(changeMeta)
-//            .registerPacket(
-//                net.elytrium.limboapi.api.protocol.PacketDirection.SERVERBOUND,
-//                com.velocitypowered.api.proxy.messages.ChannelMessageSink::class.java,
-//                { java.util.function.Supplier { Any() } },
-//                arrayOf()
-//            )
     }
 
     @Subscribe
@@ -241,6 +236,8 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
             notLoged.add(event.player.username.toString())
 
             val sessionHandler = object : LimboSessionHandler {
+                private var currentLimboPlayer: LimboPlayer? = null
+
                 override fun onChat(chat: String) {
 
                     if (chat.startsWith("/")) {
@@ -250,10 +247,74 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
                         val args = parts.drop(1).toTypedArray()
 
                         when (cmd) {
-                            "login", "l", "log" -> LogC(player.getRemoteAddress().getAddress().getHostAddress().toString()).li(player, args, server)
-                            "register", "reg", "r" -> RegC(player.getRemoteAddress().getAddress().getHostAddress().toString()).li(player, args)
+                            "login", "l", "log" -> LogC(player.getRemoteAddress().getAddress().getHostAddress().toString()).li(player, args, server, currentLimboPlayer)
+                            "register", "reg", "r" -> RegC(player.getRemoteAddress().getAddress().getHostAddress().toString()).li(player, args, currentLimboPlayer)
                         }
                     } else {}
+                }
+
+                override fun onSpawn(limboServer: Limbo?, limboPlayer: LimboPlayer?) {
+                    super.onSpawn(limboServer, limboPlayer)
+                    this.currentLimboPlayer = limboPlayer
+
+                    val nick = player.username
+                    val timeToLogin = data["timeToLogin"]?.toLong() ?: 120L
+                    val scheduler = this@MiLogin.server.scheduler
+                    val startTime = System.currentTimeMillis()
+
+                    val bossBar = BossBar.bossBar(
+                        Component.text("${timeToLogin}s"),
+                        1.0f,
+                        BossBar.Color.RED,
+                        BossBar.Overlay.PROGRESS
+                    )
+                    player.showBossBar(bossBar)
+                    bossBars[nick] = bossBar
+
+                    val task = scheduler.buildTask(this@MiLogin, Consumer<ScheduledTask> { taskRef ->
+                        if (!notLoged.contains(nick) || !player.isActive) {
+                            taskRef.cancel()
+                            authTimers.remove(nick)
+                            bossBars.remove(nick)?.let { player.hideBossBar(it) }
+                            return@Consumer
+                        }
+
+                        val elapsed = (System.currentTimeMillis() - startTime) / 1000
+                        val remaining = timeToLogin - elapsed
+
+                        if (remaining <= 0) {
+                            taskRef.cancel()
+                            authTimers.remove(nick)
+                            bossBars.remove(nick)
+                            player.hideBossBar(bossBar)
+                            player.disconnect(Component.text(data["timeOut"]!!))
+                            return@Consumer
+                        }
+
+                        val progress = (remaining.toFloat() / timeToLogin.toFloat()).coerceIn(0f, 1f)
+                        bossBar.progress(progress)
+                        bossBar.name(Component.text("${remaining}s"))
+                    })
+                        .repeat(1, java.util.concurrent.TimeUnit.SECONDS)
+                        .schedule()
+
+                    authTimers[nick] = task
+
+                    val titleTimes = Title.Times.times(
+                        Duration.ofSeconds(1),
+                        Duration.ofHours(1),
+                        Duration.ofSeconds(1)
+                    )
+
+                    if (!isRegistered(nick)) {
+                        player.sendTitlePart(TitlePart.TIMES, titleTimes)
+                        player.sendTitlePart(TitlePart.TITLE, Component.text(data["reg.main"]!!))
+                        player.sendTitlePart(TitlePart.SUBTITLE, Component.text(data["reg.litl"]!!))
+                    } else {
+                        player.sendTitlePart(TitlePart.TIMES, titleTimes)
+                        player.sendTitlePart(TitlePart.TITLE, Component.text(data["log.main"]!!))
+                        player.sendTitlePart(TitlePart.SUBTITLE, Component.text(data["log.litl"]!!))
+                    }
                 }
             }
 
@@ -277,69 +338,72 @@ class MiLogin @Inject constructor(private val server: ProxyServer) {
             if(!isSessionExpired(player.username.toString(), player.getRemoteAddress().getAddress().getHostAddress().toString())) {
                 factory.passLoginLimbo(player);
             }
-            else {
+            else{
                 lFactory.spawnPlayer(player, sessionHandler)
-
-                val timeToLogin = data["timeToLogin"]?.toLong() ?: 120
-
-                val scheduler = server.scheduler
-                val startTime = System.currentTimeMillis()
-
-                val bossBar = BossBar.bossBar(
-                    Component.text(timeToLogin.toString() +"s"),
-                    1.0f,
-                    BossBar.Color.RED,
-                    BossBar.Overlay.PROGRESS
-                )
-                player.showBossBar(bossBar)
-
-                bossBars[player.username.toString()] = bossBar
-
-                val task = scheduler.buildTask(this, Consumer<ScheduledTask> { taskRef ->
-
-                    val elapsed = (System.currentTimeMillis() - startTime) / 1000
-                    val remaining = timeToLogin - elapsed
-
-                    if (remaining <= 0) {
-                        player.hideBossBar(bossBar)
-
-                        player.disconnect(Component.text(data["timeOut"]!!))
-
-                        bossBars.remove(player.username.toString())
-                        authTimers.remove(player.username.toString())
-
-                        taskRef.cancel()
-                        return@Consumer
-                    }
-
-                    val progress = remaining.toFloat() / timeToLogin.toFloat()
-
-                    bossBar.progress(progress)
-                    bossBar.name(Component.text(remaining.toString() + "s"))
-                })
-                    .repeat(1, java.util.concurrent.TimeUnit.SECONDS)
-                    .schedule()
-
-                authTimers[player.username.toString()] = task
-
-                val titleTimes = Title.Times.times(
-                    Duration.ofSeconds(1),
-                    Duration.ofHours(1),
-                    Duration.ofSeconds(1)
-                )
-
-                if (!isRegistered(player.username.toString())) {
-                    player.sendTitlePart(TitlePart.TIMES, titleTimes)
-
-                    player.sendTitlePart(TitlePart.TITLE, Component.text(data["reg.main"]!!))
-                    player.sendTitlePart(TitlePart.SUBTITLE, Component.text(data["reg.litl"]!!))
-                } else {
-                    player.sendTitlePart(TitlePart.TIMES, titleTimes)
-
-                    player.sendTitlePart(TitlePart.TITLE, Component.text(data["log.main"]!!))
-                    player.sendTitlePart(TitlePart.SUBTITLE, Component.text(data["log.litl"]!!))
-                }
             }
+//            else {
+//                lFactory.spawnPlayer(player, sessionHandler)
+//
+//                val timeToLogin = data["timeToLogin"]?.toLong() ?: 120
+//
+//                val scheduler = server.scheduler
+//                val startTime = System.currentTimeMillis()
+//
+//                val bossBar = BossBar.bossBar(
+//                    Component.text(timeToLogin.toString() +"s"),
+//                    1.0f,
+//                    BossBar.Color.RED,
+//                    BossBar.Overlay.PROGRESS
+//                )
+//                player.showBossBar(bossBar)
+//
+//                bossBars[player.username.toString()] = bossBar
+//
+//                val task = scheduler.buildTask(this, Consumer<ScheduledTask> { taskRef ->
+//
+//                    val elapsed = (System.currentTimeMillis() - startTime) / 1000
+//                    val remaining = timeToLogin - elapsed
+//
+//                    if (remaining <= 0) {
+//                        player.hideBossBar(bossBar)
+//
+//                        player.disconnect(Component.text(data["timeOut"]!!))
+//
+//                        bossBars.remove(player.username.toString())
+//                        authTimers.remove(player.username.toString())
+//
+//                        taskRef.cancel()
+//                        return@Consumer
+//                    }
+//
+//                    val progress = remaining.toFloat() / timeToLogin.toFloat()
+//
+//                    bossBar.progress(progress)
+//                    bossBar.name(Component.text(remaining.toString() + "s"))
+//                })
+//                    .repeat(1, java.util.concurrent.TimeUnit.SECONDS)
+//                    .schedule()
+//
+//                authTimers[player.username.toString()] = task
+//
+//                val titleTimes = Title.Times.times(
+//                    Duration.ofSeconds(1),
+//                    Duration.ofHours(1),
+//                    Duration.ofSeconds(1)
+//                )
+//
+//                if (!isRegistered(player.username.toString())) {
+//                    player.sendTitlePart(TitlePart.TIMES, titleTimes)
+//
+//                    player.sendTitlePart(TitlePart.TITLE, Component.text(data["reg.main"]!!))
+//                    player.sendTitlePart(TitlePart.SUBTITLE, Component.text(data["reg.litl"]!!))
+//                } else {
+//                    player.sendTitlePart(TitlePart.TIMES, titleTimes)
+//
+//                    player.sendTitlePart(TitlePart.TITLE, Component.text(data["log.main"]!!))
+//                    player.sendTitlePart(TitlePart.SUBTITLE, Component.text(data["log.litl"]!!))
+//                }
+//            }
         }
     }
 

@@ -2,16 +2,17 @@ import org.jetbrains.gradle.ext.settings
 import org.jetbrains.gradle.ext.taskTriggers
 
 plugins {
-    kotlin("jvm") version "2.0.20-Beta1"
-    kotlin("kapt") version "2.0.20-Beta1"
-    id("com.github.johnrengelman.shadow") version "8.1.1"
+    kotlin("jvm") version "2.4.21"
+    kotlin("kapt") version "2.4.21"
+    id("com.gradleup.shadow") version "9.4.1"
     id("eclipse")
     id("org.jetbrains.gradle.plugin.idea-ext") version "1.1.8"
-    id("xyz.jpenilla.run-velocity") version "2.3.1"
+    id("xyz.jpenilla.run-velocity") version "3.1.0"
+    id("xyz.jpenilla.run-paper") version "3.1.0"
 }
 
 group = "net.Mirik9724"
-version = "0.3.1"
+version = "0.3.3"
 
 repositories {
     mavenCentral()
@@ -20,17 +21,13 @@ repositories {
     }
     maven { url = uri("https://jitpack.io") }
     maven {
-        name = "elytrium-repo"
-        url = uri("https://maven.elytrium.net/repo/")
-    }
-    maven {
         url = uri("https://dv8tion.net")
     }
 }
 
 dependencies {
-    compileOnly("com.velocitypowered:velocity-api:3.4.0-SNAPSHOT")
-    kapt("com.velocitypowered:velocity-api:3.4.0-SNAPSHOT")
+    compileOnly("com.velocitypowered:velocity-api:4.3.0")
+    kapt("com.velocitypowered:velocity-api:4.3.0")
 
     implementation("com.nulab-inc:zxcvbn:1.9.0")
 
@@ -40,17 +37,23 @@ dependencies {
 //    }
 
     compileOnly("com.github.Mirik9724:MirikAPI:v0.1.5.10")
-    compileOnly("net.elytrium.limboapi:api:1.1.26")
     compileOnly(files("libs/WLU.jar"))
+    compileOnly(files("libs/limboapi-1.2.0.jar"))
 }
 
 tasks {
     runVelocity {
-        velocityVersion("3.4.0-SNAPSHOT")
+        velocityVersion("4.3.0")
+    }
+
+    runServer {
+        minecraftVersion("1.20.1")
+        runDirectory(file("run2"))
+        pluginJars.setFrom()
     }
 }
 
-val targetJavaVersion = 17
+val targetJavaVersion = 25
 kotlin {
     jvmToolchain(targetJavaVersion)
 }

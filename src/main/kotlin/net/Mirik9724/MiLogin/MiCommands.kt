@@ -10,6 +10,7 @@ import net.Mirik9724.MiLogin.MiLogin.Companion.isRegistered
 import net.Mirik9724.MiLogin.MiLogin.Companion.log
 import net.Mirik9724.MiLogin.MiLogin.Companion.notLoged
 import net.Mirik9724.MiLogin.PasswordGuard.isSimple
+import net.elytrium.limboapi.api.player.LimboPlayer
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import java.time.LocalDateTime
@@ -26,7 +27,7 @@ fun cleanup(player: Player) {
 }
 
 class LogC(val ipc: String) {
-    fun li(player: Player, args: Array<String>, server: ProxyServer) {
+    fun li(player: Player, args: Array<String>, server: ProxyServer, limboPlayer: LimboPlayer?) {
         val pl = player.username.toString()
         if (MiLogin.isOnCooldown(pl)) {
             player.sendMessage(Component.text(data["wait3Sec"]!!).color(NamedTextColor.RED))
@@ -62,16 +63,16 @@ class LogC(val ipc: String) {
             ip = ipc
         }
 
+//        MiLogin.factory.passLoginLimbo(player)
         cleanup(player)
-
-        MiLogin.factory.passLoginLimbo(player)
+        limboPlayer?.disconnect()
 
         log.info("player ${pl} was logged")
     }
 }
 
 class RegC(val ipc: String) {
-    fun li(player: Player, args: Array<String>) {
+    fun li(player: Player, args: Array<String>, limboPlayer: LimboPlayer?) {
         val pl = player.username.toString()
 
         if(isRegistered(pl)){return}
@@ -105,8 +106,10 @@ class RegC(val ipc: String) {
         }
 
         cleanup(player)
+        limboPlayer?.disconnect()
+//        MiLogin.factory.passLoginLimbo(player);
 
-        MiLogin.factory.passLoginLimbo(player);
+
         log.info("player ${pl} was registered")
     }
 }
